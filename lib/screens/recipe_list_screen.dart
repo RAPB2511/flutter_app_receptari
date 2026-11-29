@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_app_receptari/models/category.dart';
+import 'package:flutter_app_receptari/models/category_list.dart';
 import 'package:flutter_app_receptari/models/recipe.dart';
 import 'package:flutter_app_receptari/models/recipe_list.dart';
 import 'package:flutter_app_receptari/screens/recipe_detail_screen.dart';
@@ -20,7 +22,10 @@ class _RecipeListScreenState extends State<RecipeListScreen> {
   TextEditingController searchController = TextEditingController();
   int selectedIndex = 0;
   List<Recipe> apiRecipes = [];
+
   bool isLoading = false;
+  Category? selectedCategory;
+  late Future<List<Category>> categoriesFuture;
 
   void toggleFavorite(Recipe recipe) {
     if (favorites.contains(recipe)) {
@@ -58,6 +63,7 @@ class _RecipeListScreenState extends State<RecipeListScreen> {
   void initState() {
     super.initState();
     loadRecipes();
+    categoriesFuture = loadCategories();
   }
 
   @override
@@ -110,11 +116,14 @@ class _RecipeListScreenState extends State<RecipeListScreen> {
     setState(() {});
     try {
       final http.Response response = await http.get(
-        Uri.parse("https://xupxup.poquesoft.net/recipes?search=$query"),
+        Uri.parse(
+          "https://xupxup.poquesoft.net/recipes?search=$query&category=${selectedCategory?.id ?? ''}",
+        ),
       );
       final RecipeList recipeList = recipeListFromJson(response.body);
       apiRecipes = recipeList.recipes;
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text("No s'han pogut carregar les receptes"),
@@ -124,6 +133,29 @@ class _RecipeListScreenState extends State<RecipeListScreen> {
     }
     isLoading = false;
     setState(() {});
+  }
+
+  Future<List<Category>> loadCategories() async {
+    try {
+      final http.Response response = await http.get(
+        Uri.parse("https://xupxup.poquesoft.net/categories"),
+      );
+      final categoryList = categoryListFromJson(response.body);
+      return categoryList.categories;
+    } catch (e) {
+      if (!mounted) return [];
+      debugPrint(e.toString());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("No s'han pogut carregar les categories"),
+          action: SnackBarAction(
+            label: "Reintentar",
+            onPressed: loadCategories,
+          ),
+        ),
+      );
+    }
+    return [];
   }
 
   @override
@@ -187,6 +219,50 @@ class _RecipeListScreenState extends State<RecipeListScreen> {
                 ),
               ),
             ),
+
+          SizedBox(
+            height: 48,
+            child: FutureBuilder<List<Category>>(
+              future: categoriesFuture,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text("No s'han pogut carregar les categories"),
+                  );
+                }
+                if (!snapshot.hasData) {
+                  return Center(child: CircularProgressIndicator());
+                }
+                final categories = snapshot.data!;
+                if (categories.isEmpty) {
+                  return Text('No hi ha categories');
+                }
+                return ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: categories.length,
+                  itemBuilder: (context, index) {
+                    final category = categories[index];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: ChoiceChip(
+                        selected: selectedCategory == category,
+                        onSelected: (isSelected) async {
+                          if (isSelected) {
+                            selectedCategory = category;
+                          } else {
+                            selectedCategory = null;
+                          }
+                          await loadRecipes();
+                          setState(() {});
+                        },
+                        label: Text(categories[index].name),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
           Expanded(
             child: isLoading
                 ? Center(child: CircularProgressIndicator())
